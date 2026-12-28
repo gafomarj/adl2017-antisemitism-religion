@@ -54,4 +54,6 @@ python run_sensitivity.py && python paper_tables.py
 
 The related one-vs-rest analyses are in `run_stereo_factors.py` (what goes with endorsing more stereotypes) and `run_fav_doc.py` + `build_fav_doc.py` (favorability toward Jews among Muslims).
 
+`paper_figures.py` regenerates one item at a time: `python paper_figures.py redraw "Figure 4"` redraws any figure or table from the saved estimates; `python paper_figures.py recompute "Figure B1"` recomputes items without bootstrapping (Tables 1 and D1–D4, Figures 1, 2, A2, B1–B4, E1, Predictors) from the raw data; `python paper_figures.py list` shows which is which.
+
 `build_paper_notebook.py` builds a Google Colab notebook that writes all these scripts, runs them and shows each figure and table; pass it a JSON file of figure captions, or it labels items by number only.

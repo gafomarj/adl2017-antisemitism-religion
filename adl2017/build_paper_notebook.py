@@ -18,7 +18,10 @@ CODE_FILES = ["adl_core.py", "adl_three.py", "adl_fav.py", "adl_plots.py", "adl_
               "run_three_groups.py", "run_writeup3.py", "fig3_three_comparisons.py", "run_favadj.py",
               "run_politics_sensitivity.py", "replot_paper.py", "run_sensitivity.py", "sens_text.py",
               "build_report.py", "build_report3.py", "paper_tables.py", "run_fav_doc.py", "build_fav_doc.py",
-              "run_stereo_factors.py"]
+              "run_stereo_factors.py", "paper_figures.py"]
+QUICK = {"Figure 1", "Figure 2", "Figure A2", "Figure B1", "Figure B2", "Figure B3", "Figure B4", "Figure E1",
+         "Table 1", "Table D1", "Table D2", "Table D3", "Table D4", "Predictors Figure 1a", "Predictors Figure 1b"}
+SAVED, REDRAW, RECOMPUTE = "Show saved", "Redraw from saved estimates", "Recompute from raw data"
 PEW_FILES = ["common.py", "fig_pew_attendance.py"]
 STEPS = [("code", "run_all.py", "Muslims vs non-Muslims"),
          ("code", "run_three_groups.py", "Muslims vs Christians"),
@@ -35,6 +38,12 @@ STEPS = [("code", "run_all.py", "Muslims vs non-Muslims"),
          ("pew", "fig_pew_attendance.py", "Appendix E (Pew 2024)")]
 
 cells = []
+
+
+def menu(label):
+    """A Colab dropdown for one item: show the saved version, redraw it, or (quick items) recompute it."""
+    opts = [SAVED, REDRAW] + ([RECOMPUTE] if label in QUICK else [])
+    return f'action = "{SAVED}"  #@param {json.dumps(opts)}'
 
 
 def md(t):
@@ -106,6 +115,15 @@ computers (about 6 minutes on a laptop); random seeds are fixed, so the numbers 
 
 **To find a figure:** open the table of contents (the ☰ icon on the left) and click it. Every figure and table is
 already shown below from the last run, so you can also just scroll.
+
+**To regenerate one figure or table:** after Steps 1–3 have run, pick an option in that cell's menu and run the cell
+(the ▶ button):
+* *Redraw from saved estimates*: redraws it with the plotting code (every item; under a minute).
+* *Recompute from raw data*: recomputes its estimates from the survey data, then redraws it. Offered for items without
+  bootstrapping: Tables 1 and D1–D4, Figures 1, 2, A2, B1–B4 and E1, and the Predictors figures (up to a couple of
+  minutes on Colab). Items with bootstrapped confidence intervals are recomputed by the full rerun.
+
+Regenerated items stay in this session only; the saved results in Drive are not changed.
 
 The data are in the **ADL_Shared** folder: `ADL 2017 Combined File selected data PLAY.xlsx` and `Pew Israel.sav`
 (Pew Research Center, American Trends Panel Wave 143, 2024). If ADL_Shared was shared with you, add it to your Drive
@@ -212,14 +230,33 @@ import pickle, pandas as pd
 from IPython.display import HTML, Image, Markdown, display
 TABLES = pickle.load(open(OUT / "paper_tables.pkl", "rb"))
 
-def show_fig(path, caption, width=900):
+def regenerate(label, action):
+    """Run paper_figures.py for one item; returns the new file path, or None to keep the saved one."""
+    global TABLES
+    if action == "Show saved":
+        return None
+    mode = "recompute" if action.startswith("Recompute") else "redraw"
+    print(("Recomputing from the raw data" if mode == "recompute" else "Redrawing from the saved estimates") + " ...")
+    t0 = time.time()
+    p = subprocess.run([sys.executable, "paper_figures.py", mode, label], cwd=WORK / "code", capture_output=True,
+                       text=True, env={**os.environ, "MPLBACKEND": "Agg", "PEW_W143_SAV": str(PEW_PATH)})
+    if p.returncode != 0:
+        print((p.stdout + p.stderr)[-2000:])
+        raise RuntimeError(f"Could not regenerate {label}")
+    TABLES = pickle.load(open(OUT / "paper_tables.pkl", "rb"))
+    print(f"✓ Done in {time.time() - t0:.0f} s")
+    return Path(p.stdout.strip().splitlines()[0])
+
+def show_fig(path, caption, label=None, action="Show saved", width=900):
+    path = regenerate(label, action) or path
     if Path(path).exists():
         display(Image(filename=str(path), width=width))
     else:
         print("Not produced:", path)
     display(Markdown(caption))
 
-def show_table(label, caption):
+def show_table(label, caption, action="Show saved"):
+    regenerate(label, action)
     display(Markdown(caption))
     if label in TABLES:
         display(HTML(TABLES[label][1].to_html(index=False)))
@@ -235,9 +272,9 @@ for sec, its in PAPER_ITEMS:
     for label, path in its:
         cap = caps.get(label, f"{label}.").replace(f"{label}.", f"**{label}.**", 1)
         if path is None:
-            code(label, f"show_table({label!r}, {cap!r})")
+            code(label, f"{menu(label)}\nshow_table({label!r}, {cap!r}, action)")
         else:
-            code(label, f"show_fig({path}, {cap!r})")
+            code(label, f"{menu(label)}\nshow_fig({path}, {cap!r}, {label!r}, action)")
 
 # ---------------------------------------------------------------- related
 md("# 3. Related analyses (ADL_Shared)")
@@ -246,13 +283,14 @@ md("""
 Muslims (n = 826), Christians (n = 2,552) and all others (n = 950). Same analysis as the *Predictors* doc.
 """)
 for label, path, cap in PRED:
-    code(f"Predictors {label}", f"show_fig({path}, {cap!r})")
+    code(f"Predictors {label}", f"{menu('Predictors ' + label)}\nshow_fig({path}, {cap!r}, 'Predictors {label}', action)")
 md("""
 ## Favorability toward Jews among US Muslims
 Same analysis as the *Favorability_analysis* doc.
 """)
 for label, f, cap in FAV:
-    code(f"Favorability {label}", f"show_fig({FD} / {f!r}, {cap!r})")
+    code(f"Favorability {label}",
+         f"{menu('Favorability ' + label)}\nshow_fig({FD} / {f!r}, {cap!r}, 'Favorability {label}', action)")
 
 nb = nbf.v4.new_notebook(cells=cells)
 nb.metadata["colab"] = {"provenance": [], "toc_visible": True}
