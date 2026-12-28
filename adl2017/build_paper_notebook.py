@@ -19,8 +19,6 @@ CODE_FILES = ["adl_core.py", "adl_three.py", "adl_fav.py", "adl_plots.py", "adl_
               "run_politics_sensitivity.py", "replot_paper.py", "run_sensitivity.py", "sens_text.py",
               "build_report.py", "build_report3.py", "paper_tables.py", "run_fav_doc.py", "build_fav_doc.py",
               "run_stereo_factors.py", "paper_figures.py"]
-QUICK = {"Figure 1", "Figure 2", "Figure A2", "Figure B1", "Figure B2", "Figure B3", "Figure B4", "Figure E1",
-         "Table 1", "Table D1", "Table D2", "Table D3", "Table D4", "Predictors Figure 1a", "Predictors Figure 1b"}
 SAVED, REDRAW, RECOMPUTE = "Show saved", "Redraw from saved estimates", "Recompute from raw data"
 PEW_FILES = ["common.py", "fig_pew_attendance.py"]
 STEPS = [("code", "run_all.py", "Muslims vs non-Muslims"),
@@ -38,12 +36,6 @@ STEPS = [("code", "run_all.py", "Muslims vs non-Muslims"),
          ("pew", "fig_pew_attendance.py", "Appendix E (Pew 2024)")]
 
 cells = []
-
-
-def menu(label):
-    """A Colab dropdown for one item: show the saved version, redraw it, or (quick items) recompute it."""
-    opts = [SAVED, REDRAW] + ([RECOMPUTE] if label in QUICK else [])
-    return f'action = "{SAVED}"  #@param {json.dumps(opts)}'
 
 
 def md(t):
@@ -123,7 +115,8 @@ already shown below from the last run, so you can also just scroll.
   bootstrapping: Tables 1 and D1–D4, Figures 1, 2, A2, B1–B4 and E1, and the Predictors figures (up to a couple of
   minutes on Colab). Items with bootstrapped confidence intervals are recomputed by the full rerun.
 
-Regenerated items stay in this session only; the saved results in Drive are not changed.
+**Show code** under any figure shows the code that draws it (and recomputes it, where offered); shared helpers are in
+the *Figure helpers* cell. Regenerated items stay in this session only; the saved results in Drive are not changed.
 
 The data are in the **ADL_Shared** folder: `ADL 2017 Combined File selected data PLAY.xlsx` and `Pew Israel.sav`
 (Pew Research Center, American Trends Panel Wave 143, 2024). If ADL_Shared was shared with you, add it to your Drive
@@ -184,15 +177,15 @@ RERUN = False  #@param {{type:"boolean"}}
 SCRIPTS = {json.dumps(src, indent=0)}
 for rel, text in SCRIPTS.items():
     (WORK / rel).write_text(text)
-SAVED = DATA_DIR / "reproduction_outputs"
-if not RERUN and not (SAVED / "outputs" / "paper_tables.pkl").exists():
+SAVED_DIR = DATA_DIR / "reproduction_outputs"
+if not RERUN and not (SAVED_DIR / "outputs" / "paper_tables.pkl").exists():
     print("No saved results found, so everything will be recomputed (about an hour).")
     RERUN = True
 if not RERUN:
-    shutil.copytree(SAVED / "outputs", WORK / "outputs", dirs_exist_ok=True)
-    if (SAVED / "pew_output").exists():
-        shutil.copytree(SAVED / "pew_output", WORK / "pew" / "output", dirs_exist_ok=True)
-    print("✓ Loaded the saved results from", SAVED)
+    shutil.copytree(SAVED_DIR / "outputs", WORK / "outputs", dirs_exist_ok=True)
+    if (SAVED_DIR / "pew_output").exists():
+        shutil.copytree(SAVED_DIR / "pew_output", WORK / "pew" / "output", dirs_exist_ok=True)
+    print("✓ Loaded the saved results from", SAVED_DIR)
 
 STEPS = {STEPS!r}
 t_all = time.time()
@@ -225,45 +218,153 @@ elif "google.colab" in sys.modules:
 else:
     print("Outputs are in", OUT)
 ''')
-code("Display helpers", '''
-import pickle, pandas as pd
+
+# ---------------------------------------------------------------- per-item code, taken from paper_figures.py
+import ast
+PF_SRC = (CODE / "paper_figures.py").read_text()
+PF_TREE = ast.parse(PF_SRC)
+PF_FUNCS = {n.name: ast.get_source_segment(PF_SRC, n) for n in PF_TREE.body if isinstance(n, ast.FunctionDef)}
+
+
+def fn(name, rename=None):
+    src = PF_FUNCS[name]
+    return src.replace(f"def {name}(", f"def {rename}(", 1) if rename else src
+
+
+HELPERS = ["load", "save_results", "_ctx", "_style", "_cov_setup", "_ok", "_frames", "load_fav", "_fav_overall",
+           "load_pred"]
+helper_code = "\n\n\n".join(fn(h) for h in HELPERS)
+code("Figure helpers (shared by the cells below)", f"""
+# Shared helpers for the figure and table cells: loading the saved results, plot style, and displaying an item.
+import pickle, warnings
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 from IPython.display import HTML, Image, Markdown, display
+sys.path.insert(0, str(WORK / "code"))
+import adl_core as A
+import adl_plots as P
+import adl_plots3 as P3
+import adl_three as T
+from run_all import DATA, SETTINGS
+warnings.filterwarnings("ignore")
+np.seterr(all="ignore")
+REGEN = OUT / "figures" / "regen"
+SIX, LAB6 = "Elevated or higher", "Elevated or very elevated (6+)"
+AS_DELIVERED = "21 left in the general sample (as delivered)"
+vsN = lambda t: t.assign(group="vsN")
+vsC = lambda t: t[t["group"] == "Muslim"].assign(group="vsC")
+
+
+{helper_code}
+
+
+def show_item(label, action, saved, caption, draw=None, recompute=None, loader=load, dpi=None, width=900):
+    \"\"\"Show the saved figure, or redraw it (and first recompute its estimates, if asked).\"\"\"
+    path = Path(saved)
+    if action != "Show saved":
+        t0 = time.time()
+        if action.startswith("Recompute") and recompute is not None:
+            print("Recomputing from the raw data ...")
+            recompute()
+        if draw is not None:
+            print("Drawing ...")
+            fig = draw(*loader())
+            REGEN.mkdir(parents=True, exist_ok=True)
+            path = REGEN / f"{{label.replace(' ', '_')}}.png"
+            fig.savefig(path, dpi=dpi)
+            plt.close(fig)
+        print(f"✓ Done in {{time.time() - t0:.0f}} s")
+    display(Image(filename=str(path), width=width))
+    display(Markdown(caption))
+
+
 TABLES = pickle.load(open(OUT / "paper_tables.pkl", "rb"))
 
-def regenerate(label, action):
-    """Run paper_figures.py for one item; returns the new file path, or None to keep the saved one."""
+
+def show_table(label, action, caption, recompute=None):
+    \"\"\"Show the saved table, or rebuild it (and first recompute its estimates, if asked).\"\"\"
     global TABLES
-    if action == "Show saved":
-        return None
-    mode = "recompute" if action.startswith("Recompute") else "redraw"
-    print(("Recomputing from the raw data" if mode == "recompute" else "Redrawing from the saved estimates") + " ...")
-    t0 = time.time()
-    p = subprocess.run([sys.executable, "paper_figures.py", mode, label], cwd=WORK / "code", capture_output=True,
-                       text=True, env={**os.environ, "MPLBACKEND": "Agg", "PEW_W143_SAV": str(PEW_PATH)})
-    if p.returncode != 0:
-        print((p.stdout + p.stderr)[-2000:])
-        raise RuntimeError(f"Could not regenerate {label}")
-    TABLES = pickle.load(open(OUT / "paper_tables.pkl", "rb"))
-    print(f"✓ Done in {time.time() - t0:.0f} s")
-    return Path(p.stdout.strip().splitlines()[0])
-
-def show_fig(path, caption, label=None, action="Show saved", width=900):
-    path = regenerate(label, action) or path
-    if Path(path).exists():
-        display(Image(filename=str(path), width=width))
-    else:
-        print("Not produced:", path)
+    if action != "Show saved":
+        t0 = time.time()
+        if action.startswith("Recompute") and recompute is not None:
+            print("Recomputing from the raw data ...")
+            recompute()
+        print("Building the table (layout from build_report3.py) ...")
+        p = subprocess.run([sys.executable, "paper_tables.py"], cwd=WORK / "code", capture_output=True, text=True)
+        if p.returncode != 0:
+            raise RuntimeError((p.stdout + p.stderr)[-2000:])
+        TABLES = pickle.load(open(OUT / "paper_tables.pkl", "rb"))
+        print(f"✓ Done in {{time.time() - t0:.0f}} s")
     display(Markdown(caption))
-
-def show_table(label, caption, action="Show saved"):
-    regenerate(label, action)
-    display(Markdown(caption))
-    if label in TABLES:
-        display(HTML(TABLES[label][1].to_html(index=False)))
-    else:
-        print("Not produced:", label)
+    display(HTML(TABLES[label][1].to_html(index=False)))
 print("✓ Ready")
-''')
+""")
+
+
+def pew_function():
+    """The Pew script as one function (same code; names from common.py imported explicitly)."""
+    src = (PEW / "fig_pew_attendance.py").read_text()
+    csrc = (PEW / "common.py").read_text()
+    exported = set()
+    for n in ast.parse(csrc).body:
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            exported.add(n.name)
+        elif isinstance(n, ast.Assign):
+            for t in n.targets:
+                for e in ast.walk(t):
+                    if isinstance(e, ast.Name):
+                        exported.add(e.id)
+        elif isinstance(n, (ast.Import, ast.ImportFrom)):
+            for a in n.names:
+                exported.add((a.asname or a.name).split(".")[0])
+    used = {e.id for e in ast.walk(ast.parse(src)) if isinstance(e, ast.Name)}
+    names = sorted(x for x in exported & used if not x.startswith("_"))
+    src = src.replace("from common import *", "from common import " + ", ".join(names))
+    src = src.replace("pathlib.Path(__file__).resolve().parent", "PEW_DIR")
+    body = "\n".join(("    " + l) if l.strip() else "" for l in src.splitlines())
+    return ("def recompute():\n    import os, sys, pathlib, matplotlib\n    os.environ['PEW_W143_SAV'] = str(PEW_PATH)\n"
+            "    PEW_DIR = WORK / 'pew'\n"
+            "    matplotlib.rcdefaults()             # start from matplotlib's defaults, as a fresh run of the script does\n"
+            "    sys.modules.pop('common', None)     # re-import common.py so its chart style is applied again\n" + body)
+
+
+def menu(label, opts):
+    return f'action = "{SAVED}"  #@param {json.dumps(opts)}'
+
+
+DRAW = {"Figure 1": ("fig_1", "re_three_descriptives"), "Figure 2": ("fig_2", "re_three_descriptives"),
+        "Figure 3": ("fig_3", None), "Figure 4": ("fig_4", None), "Figure 5": ("fig_5", None),
+        "Figure 6": ("fig_6", None), "Figure A1": ("fig_A1", None), "Figure A2": ("fig_A2", "re_three_descriptives"),
+        "Figure B1": ("fig_B1", "re_odds_ratios"), "Figure B2": ("fig_B2", "re_odds_ratios"),
+        "Figure B3": ("fig_B3", "re_confounding_or"), "Figure B4": ("fig_B4", "re_covariate_or"),
+        "Figure C1": ("fig_C1", None)}
+DESC_TABLES = {"Table 1", "Table D1", "Table D2", "Table D3", "Table D4"}
+NOTE_RE = "# Recompute from the raw data (offered because this item has no bootstrapped estimates)\n"
+NOTE_DRAW = "# Draw (the same plotting calls as the analysis pipeline)\n"
+
+
+def figure_cell(label, saved, cap):
+    d, r = DRAW[label]
+    parts = [menu(label, [SAVED, REDRAW] + ([RECOMPUTE] if r else []))]
+    if r:
+        parts.append(NOTE_RE + fn(r, "recompute"))
+    parts.append(NOTE_DRAW + fn(d, "draw"))
+    parts.append(f"show_item({label!r}, action, {saved}, {cap!r}, draw{', recompute' if r else ''})")
+    code(label, "\n\n".join(parts))
+
+
+def table_cell(label, cap):
+    quick = label in DESC_TABLES
+    parts = [menu(label, [SAVED, "Rebuild from saved estimates"] + ([RECOMPUTE] if quick else []))]
+    if quick:
+        parts.append(NOTE_RE + fn("re_descriptive_tables", "recompute"))
+    parts.append("# The table layout is in build_report3.py; paper_tables.py extracts it (see show_table above)\n"
+                 f"show_table({label!r}, action, {cap!r}{', recompute' if quick else ''})")
+    code(label, "\n\n".join(parts))
+
 
 # ---------------------------------------------------------------- paper
 md("# 2. Paper figures and tables")
@@ -271,10 +372,15 @@ for sec, its in PAPER_ITEMS:
     md(f"## {sec}")
     for label, path in its:
         cap = caps.get(label, f"{label}.").replace(f"{label}.", f"**{label}.**", 1)
-        if path is None:
-            code(label, f"{menu(label)}\nshow_table({label!r}, {cap!r}, action)")
+        if label.startswith("Table"):
+            table_cell(label, cap)
+        elif label == "Figure E1":
+            code(label, "\n\n".join([menu(label, [SAVED, RECOMPUTE]),
+                                     "# Recompute from the raw Pew data and redraw (the whole Appendix E script)\n"
+                                     + pew_function(),
+                                     f"show_item({label!r}, action, {path}, {cap!r}, recompute=recompute)"]))
         else:
-            code(label, f"{menu(label)}\nshow_fig({path}, {cap!r}, {label!r}, action)")
+            figure_cell(label, path, cap)
 
 # ---------------------------------------------------------------- related
 md("# 3. Related analyses (ADL_Shared)")
@@ -282,15 +388,24 @@ md("""
 ## Predictors: what goes with endorsing more stereotypes?
 Muslims (n = 826), Christians (n = 2,552) and all others (n = 950). Same analysis as the *Predictors* doc.
 """)
-for label, path, cap in PRED:
-    code(f"Predictors {label}", f"{menu('Predictors ' + label)}\nshow_fig({path}, {cap!r}, 'Predictors {label}', action)")
+for (label, path, cap), d in zip(PRED, ["pred_a", "pred_b"]):
+    code(f"Predictors {label}", "\n\n".join([
+        menu(label, [SAVED, REDRAW, RECOMPUTE]),
+        "# Recompute from the raw data (one-vs-rest weighted linear regressions; no bootstrapping)\n"
+        + fn("re_predictors", "recompute"),
+        NOTE_DRAW + fn("_pred") + "\n\n\n" + fn(d, "draw"),
+        f"show_item('Predictors {label}', action, {path}, {cap!r}, draw, recompute, loader=load_pred, dpi=200)"]))
 md("""
 ## Favorability toward Jews among US Muslims
-Same analysis as the *Favorability_analysis* doc.
+Same analysis as the *Favorability_analysis* doc. Confidence intervals are bootstrapped, so these figures are
+recomputed by the full rerun (RERUN in Step 2); each can be redrawn here.
 """)
-for label, f, cap in FAV:
-    code(f"Favorability {label}",
-         f"{menu('Favorability ' + label)}\nshow_fig({FD} / {f!r}, {cap!r}, 'Favorability {label}', action)")
+FAVFN = ["fav_1", "fav_2", "fav_3", "fav_4", "fav_5", "fav_A1", "fav_A2a", "fav_A2b"]
+for (label, f, cap), d in zip(FAV, FAVFN):
+    draw = (fn("_fav_items") + "\n\n\n" if d in ("fav_A2a", "fav_A2b") else "") + fn(d, "draw")
+    code(f"Favorability {label}", "\n\n".join([
+        menu(label, [SAVED, REDRAW]), NOTE_DRAW + draw,
+        f"show_item('Favorability {label}', action, {FD} / {f!r}, {cap!r}, draw, loader=load_fav)"]))
 
 nb = nbf.v4.new_notebook(cells=cells)
 nb.metadata["colab"] = {"provenance": [], "toc_visible": True}

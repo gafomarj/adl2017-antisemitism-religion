@@ -342,6 +342,158 @@ def favorability():
     _run("build_fav_doc.py")
 
 
+
+# ------------------------------------------------------------------ Favorability figures (as in build_fav_doc.py)
+def load_fav():
+    return (pickle.load(open(OUT / "fav_doc_results.pkl", "rb")),)
+
+
+def _fav_overall(C):
+    rel = C["religions"].set_index(["group", "religion"])
+    return rel.loc[("Muslim", "Jews"), "Favorable"], rel.loc[("Non-Muslim", "Jews"), "Favorable"]
+
+
+def fav_1(R):
+    P.set_style(1.0)
+    return P.fig_religion_pair(R["compare"]["religions"])
+
+
+def fav_2(R):
+    P.set_style(1.0)
+    C = R["compare"]
+    om, on = _fav_overall(C)
+    cm, cn = R["coding_by_count"], C["coding_by_count"]
+    gm = cm[cm["count of"] == "rated favorably"].sort_values("k")
+    gn = cn[cn["count of"] == "rated favorably"].sort_values("k")
+    return P.fig_fav_bars([str(k) for k in gm["k"]], gm["fav_jews"], gm["n"], om,
+                          "Number of Christians, Hindus and Buddhists rated favorably",
+                          pct2=gn["fav_jews"], n2=gn["n"], overall2=on, size=(6.6, 2.9))
+
+
+def fav_3(R):
+    from build_fav_doc import STEREO
+    P.set_style(1.0)
+    C = R["compare"]
+    om, on = _fav_overall(C)
+    sm = R["split"].set_index(["factor", "level"])
+    sn = C["split"][C["split"].group == "Non-Muslim"].set_index(["factor", "level"])
+    lv = ["None", "Some", "Moderate", "Elevated", "Very elevated"]
+    st = "Stereotype level"
+    return P.fig_fav_bars([STEREO[l] for l in lv], [sm.loc[(st, l), "Favorable"] for l in lv],
+                          [sm.loc[(st, l), "n"] for l in lv], om, "Antisemitic stereotypes endorsed (of 11)",
+                          pct2=[sn.loc[(st, l), "Favorable"] for l in lv], overall2=on,
+                          n2=[int(sn.loc[(st, l), "n"]) for l in lv], size=(6.8, 2.9))
+
+
+def fav_4(R):
+    import adl_fav as F
+    P.set_style(1.0)
+    C = R["compare"]
+    om, on = _fav_overall(C)
+    items = pd.concat([R["item_alone"].assign(group="Muslim"), C["item_alone"].assign(group="Non-Muslim")])
+    return P.fig_items_three_panel(items, R["item_true_fav"], R["item_answers"], F.ITEM_WORDING,
+                                   {"Muslim": om, "Non-Muslim": on})
+
+
+def fav_5(R):
+    from build_fav_doc import KEY, TITLES, both, relabel
+    P.set_style(1.0)
+    C = R["compare"]
+    only_m = ["Ethnic origin", "Felt need to hide being Muslim", "Opinion of Trump"]
+    left = relabel(both(R["ovr_demo"], C["ovr_demo"]))
+    right = relabel(pd.concat([C["ovr"], R["ovr_all"][R["ovr_all"].factor.isin(only_m)].assign(group="Muslim")]))
+    order5 = KEY + ["Religious attendance", "Main source on Jews"] + only_m
+    t5 = dict(TITLES, **{"Religious attendance": "Religious attendance", "Main source on Jews": "Main source on Jews",
+                         "Ethnic origin": "Ethnic origin (Muslims only)",
+                         "Felt need to hide being Muslim": "Felt need to hide being Muslim (Muslims only)",
+                         "Opinion of Trump": "Opinion of Trump (Muslims only)"})
+    return P.fig_ovr_panels([(left, "Adjusted for demographics"),
+                             (right, "Adjusted for demographics and all other factors")],
+                            order5, t5, width=6.2, row_h=0.14)
+
+
+def fav_A1(R):
+    from build_fav_doc import TITLES, two_col
+    P.set_style(1.0)
+    C = R["compare"]
+    ms, ns = R["split"], C["split"][C["split"].group == "Non-Muslim"]
+    sp, panels, t = two_col(ms, ns, ["Other religions rated favorably", "Stereotype level",
+                                     "Israel shapes view of Jews", "Contact with Jews"], TITLES)
+    return P.fig_fav_split(sp, panels, t, ncols=2, width=7.6, row_h=0.27, col_headers=["Muslims", "Non-Muslims"])
+
+
+def _fav_items(R, part):
+    from build_fav_doc import two_col
+    P.set_style(1.0)
+    order = sorted(R["item_endorse"], key=R["item_endorse"].get, reverse=True)
+    names = {"Probably true": "True", "Probably false": "False", "Don't know": "Don't know"}
+    sp, panels, t = two_col(R["item_split"], R["compare"]["item_split"], order[:6] if part == "a" else order[6:])
+    return P.fig_fav_split(sp, panels, t, ncols=2, width=7.6, row_h=0.22, level_names=names,
+                           col_headers=["Muslims", "Non-Muslims"])
+
+
+def fav_A2a(R):
+    return _fav_items(R, "a")
+
+
+def fav_A2b(R):
+    return _fav_items(R, "b")
+
+
+# ------------------------------------------------------------------ Predictors figures (as in run_stereo_factors.py)
+def load_pred():
+    Tb = OUT / "tables"
+    rd = lambda f: pd.read_csv(Tb / f, keep_default_na=False, na_values=[""])   # keep the level 'None' as text
+    imp = pd.read_csv(Tb / "stereo_factors_partial_r2.csv", index_col=0)
+    return (rd("stereo_factors_demographics.csv"), rd("stereo_factors_all.csv"),
+            imp[[c for c in imp.columns if not c.startswith("R2 full")]])
+
+
+def re_predictors():
+    """One-vs-rest weighted linear regressions of the 0-11 count, by group; partial R2 (run_stereo_factors.py)."""
+    import adl_fav as F
+    import run_stereo_factors as SF
+    S = SETTINGS
+    df = T.build_three(A.load_raw(str(DATA)), S["bin_edges"], S["bin_labels"], S["move_general_muslims"],
+                       S["moved_weight"], S["weight_scaling"])
+    d = F.add_factors(df)
+    d = d[~((d.group3 == "Neither") & (d.RELIGION == 5))].reset_index(drop=True)   # Jewish respondents out
+    demo = list(S["covariates"])
+    alone, full, imp, r2 = [], [], [], {}
+    for g, lab in SF.GROUPS:
+        x = d[d.group3 == g].reset_index(drop=True)
+        x["weight"] = x["weight"] / x["weight"].mean()
+        facs = SF.COMMON + (SF.MUSLIM_ONLY if g == "Muslim" else [])
+        alone.append(SF.ovr_mean(x, facs + demo, demo).assign(group=g))
+        full.append(SF.ovr_mean(x, facs + demo, demo + facs).assign(group=g))
+        pr, r2[g] = SF.partial_r2(x, facs, demo)
+        imp.append(pr.rename(lab))
+    Tb = OUT / "tables"
+    pd.concat(alone).to_csv(Tb / "stereo_factors_demographics.csv", index=False)
+    pd.concat(full).to_csv(Tb / "stereo_factors_all.csv", index=False)
+    imp = pd.concat(imp, axis=1)
+    imp.assign(**{f"R2 full {k}": v for k, v in r2.items()}).to_csv(Tb / "stereo_factors_partial_r2.csv")
+
+
+def _pred(alone, full, imp, part):
+    import run_stereo_factors as SF
+    demo = list(SETTINGS["covariates"])
+    rank = imp.drop("Demographics (all five)").max(axis=1).sort_values(ascending=False).index
+    order = [f for f in rank if f in SF.COMMON] + [f for f in rank if f in demo] + SF.MUSLIM_ONLY
+    split = len([f for f in order if f in SF.COMMON])
+    P.set_style(1.0)
+    return SF.fig_panels([(alone, "Adjusted for demographics"),
+                          (full, "Adjusted for demographics and all other factors")],
+                         order[:split] if part == "a" else order[split:])
+
+
+def pred_a(alone, full, imp):
+    return _pred(alone, full, imp, "a")
+
+
+def pred_b(alone, full, imp):
+    return _pred(alone, full, imp, "b")
+
 FD, W3 = OUT / "figures" / "favdoc", OUT / "figures" / "writeup3"
 TABLE_LABELS = ["Table 1", "Table 2", "Table 3", "Table A1", "Table D1", "Table D2", "Table D3", "Table D4"]
 DESC_TABLES = ["Table 1", "Table D1", "Table D2", "Table D3", "Table D4"]
@@ -357,6 +509,12 @@ FAV = {"Favorability Figure 1": "D1_religions", "Favorability Figure 2": "D2_oth
        "Favorability Figure 5": "D5_all_factors", "Favorability Figure A1": "A2_split",
        "Favorability Figure A2a": "A3a_items", "Favorability Figure A2b": "A3b_items"}
 PRED = {"Predictors Figure 1a": "stereo_all_factors_a", "Predictors Figure 1b": "stereo_all_factors_b"}
+OTHER = {"Predictors Figure 1a": (pred_a, load_pred, re_predictors),
+         "Predictors Figure 1b": (pred_b, load_pred, re_predictors),
+         "Favorability Figure 1": (fav_1, load_fav, None), "Favorability Figure 2": (fav_2, load_fav, None),
+         "Favorability Figure 3": (fav_3, load_fav, None), "Favorability Figure 4": (fav_4, load_fav, None),
+         "Favorability Figure 5": (fav_5, load_fav, None), "Favorability Figure A1": (fav_A1, load_fav, None),
+         "Favorability Figure A2a": (fav_A2a, load_fav, None), "Favorability Figure A2b": (fav_A2b, load_fav, None)}
 QUICK = set(k for k, v in FIGS.items() if v[1]) | set(DESC_TABLES) | {"Figure E1"} | set(PRED)
 
 
@@ -380,12 +538,16 @@ def regenerate(label, mode="redraw"):
         return tables()
     if label == "Figure E1":
         return pew()                   # quick: redraw and recompute are the same script
-    if label in PRED:
-        predictors()                   # quick: recomputes both Predictors figures
-        return W3 / f"{PRED[label]}.png"
-    if label in FAV:
-        favorability()                 # redraws all Favorability figures from fav_doc_results.pkl
-        return FD / f"{FAV[label]}.png"
+    if label in PRED or label in FAV:
+        draw, loader, re = OTHER[label]
+        if mode == "recompute":
+            re()
+        fig = draw(*loader())
+        REGEN.mkdir(parents=True, exist_ok=True)
+        path = REGEN / f"{label.replace(' ', '_')}.png"
+        fig.savefig(path, dpi=200 if label in PRED else None)
+        plt.close(fig)
+        return path
     raise KeyError(label)
 
 
