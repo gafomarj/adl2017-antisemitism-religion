@@ -98,7 +98,11 @@ md(f"""
 # ADL 2017: antisemitic stereotypes by religious affiliation
 ### Reproduces every figure and table in the paper
 
-**To rerun everything:** choose **Runtime → Run all** (about 10 minutes). Allow access to Google Drive when asked.
+**To see the results:** choose **Runtime → Run all** and allow access to Google Drive when asked. This loads the
+saved results (about a minute).
+
+**To recompute everything from the raw data:** tick **RERUN** in Step 2 first. This takes about an hour on Colab's free
+computers (about 6 minutes on a laptop); random seeds are fixed, so the numbers come out the same.
 
 **To find a figure:** open the table of contents (the ☰ icon on the left) and click it. Every figure and table is
 already shown below from the last run, so you can also just scroll.
@@ -153,16 +157,28 @@ print("✓ Pew data found" if PEW_PATH.exists() else "✗ Pew data not found: Ap
 
 src = {f"code/{n}": (CODE / n).read_text() for n in CODE_FILES}
 src.update({f"pew/{n}": (PEW / n).read_text() for n in PEW_FILES})
-code("Step 2: run the analysis (about 10 minutes)", f'''
+code("Step 2: load the saved results, or recompute everything", f'''
 # The analysis scripts (identical to the project's code/ folder) are written to the working folder and run in order.
 # Each script's full output goes to logs/; the scripts are also saved to reproduction_outputs/code in Drive (Step 3).
+RERUN = False  #@param {{type:"boolean"}}
+#@markdown Unticked: load the results saved in ADL_Shared/reproduction_outputs (about a minute).
+#@markdown Ticked: recompute everything from the raw data (about an hour on Colab) and save the new results there.
 SCRIPTS = {json.dumps(src, indent=0)}
 for rel, text in SCRIPTS.items():
     (WORK / rel).write_text(text)
+SAVED = DATA_DIR / "reproduction_outputs"
+if not RERUN and not (SAVED / "outputs" / "paper_tables.pkl").exists():
+    print("No saved results found, so everything will be recomputed (about an hour).")
+    RERUN = True
+if not RERUN:
+    shutil.copytree(SAVED / "outputs", WORK / "outputs", dirs_exist_ok=True)
+    if (SAVED / "pew_output").exists():
+        shutil.copytree(SAVED / "pew_output", WORK / "pew" / "output", dirs_exist_ok=True)
+    print("✓ Loaded the saved results from", SAVED)
 
 STEPS = {STEPS!r}
 t_all = time.time()
-for folder, script, what in STEPS:
+for folder, script, what in (STEPS if RERUN else []):
     if folder == "pew" and not PEW_PATH.exists():
         print(f"– {{what}}: skipped (no Pew data)")
         continue
@@ -174,11 +190,14 @@ for folder, script, what in STEPS:
         print((p.stdout + p.stderr)[-3000:])
         raise RuntimeError(f"{{script}} failed (log above)")
     print(f"✓ {{what}} ({{time.time() - t0:.0f}} s)")
-print(f"Done in {{(time.time() - t_all) / 60:.1f}} min")
+if RERUN:
+    print(f"Done in {{(time.time() - t_all) / 60:.1f}} min")
 ''')
-code("Step 3: save everything to Drive (reproduction_outputs folder)", '''
+code("Step 3: save new results to Drive (reproduction_outputs folder)", '''
 OUT, FIG = WORK / "outputs", WORK / "outputs" / "figures"
-if "google.colab" in sys.modules:
+if not RERUN:
+    print("Nothing to save: the saved results were loaded.")
+elif "google.colab" in sys.modules:
     dest = DATA_DIR / "reproduction_outputs"
     shutil.copytree(OUT, dest / "outputs", dirs_exist_ok=True)
     shutil.copytree(WORK / "code", dest / "code", dirs_exist_ok=True)
