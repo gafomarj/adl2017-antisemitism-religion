@@ -214,12 +214,11 @@ md("# 2. Paper figures and tables")
 for sec, its in PAPER_ITEMS:
     md(f"## {sec}")
     for label, path in its:
-        md(f"### {label}")
         cap = caps.get(label, f"{label}.").replace(f"{label}.", f"**{label}.**", 1)
         if path is None:
-            code(f"Show {label}", f"show_table({label!r}, {cap!r})")
+            code(label, f"show_table({label!r}, {cap!r})")
         else:
-            code(f"Show {label}", f"show_fig({path}, {cap!r})")
+            code(label, f"show_fig({path}, {cap!r})")
 
 # ---------------------------------------------------------------- related
 md("# 3. Related analyses (ADL_Shared)")
@@ -228,15 +227,13 @@ md("""
 Muslims (n = 826), Christians (n = 2,552) and all others (n = 950). Same analysis as the *Predictors* doc.
 """)
 for label, path, cap in PRED:
-    md(f"### Predictors {label}")
-    code(f"Show Predictors {label}", f"show_fig({path}, {cap!r})")
+    code(f"Predictors {label}", f"show_fig({path}, {cap!r})")
 md("""
 ## Favorability toward Jews among US Muslims
 Same analysis as the *Favorability_analysis* doc.
 """)
 for label, f, cap in FAV:
-    md(f"### Favorability {label}")
-    code(f"Show Favorability {label}", f"show_fig({FD} / {f!r}, {cap!r})")
+    code(f"Favorability {label}", f"show_fig({FD} / {f!r}, {cap!r})")
 
 nb = nbf.v4.new_notebook(cells=cells)
 nb.metadata["colab"] = {"provenance": [], "toc_visible": True}
